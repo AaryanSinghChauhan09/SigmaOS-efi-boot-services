@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-efi-boot-services: efi boot services component model.
 //!
 //! Real implementation: servicess, events, validation, deterministic storage.
