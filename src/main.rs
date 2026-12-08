@@ -1,164 +1,119 @@
-//! SigmaOS-efi-boot-services — CLI over the persistent services store.
-//!
-//! Commands:
-//!   services add <id> <name> [kind] [detail]
-//!   services list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
-//!
-//! Store location: `--store PATH`, `$SIGMAOS_EFI_BOOT_SERVICES_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/efi-boot-services.db`.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! sigmaos-efi-boot — EFI boot entry inspection tool.
 
+use efi_boot_services as lib;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use efi_boot_services::{EfiBootServices, Event, Services};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-efi-boot-services: {msg}");
-    ExitCode::FAILURE
-}
 
 fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-efi-boot-services [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 services add <id> <name> [kind] [detail]\n\
-         \x20 services list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
+    eprintln!("usage: sigmaos-efi-boot <cmd> [args]");
+    eprintln!("  list                 show BootOrder + entries");
+    eprintln!("  current              BootCurrent id");
+    eprintln!("  entry <id>           show one entry");
+    eprintln!("  vars                 list efivars (boot-related marked)");
+    eprintln!("  plan-order <ids...>  validate proposed BootOrder");
+    eprintln!("  argv-order <ids...>  print efibootmgr -o argv (dry-run)");
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_EFI_BOOT_SERVICES_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/efi-boot-services.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/efi-boot-services.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("efi-boot-services.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match EfiBootServices::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "services" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_services(Services {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match args[1].as_str() {
+        "list" => match lib::current_boot() {
+            Some(b) => {
+                println!("BootCurrent: {}", b.current.as_deref().unwrap_or("?"));
+                println!(
+                    "Timeout: {}s",
+                    b.timeout_secs
+                        .map(|t| t.to_string())
+                        .unwrap_or_else(|| "?".into())
+                );
+                println!("BootOrder: {}", b.order.join(","));
+                for e in &b.entries {
+                    let star = if e.active { "*" } else { " " };
+                    println!("Boot{}{} {}\t{}", e.id, star, e.description, e.device_path);
                 }
+                ExitCode::SUCCESS
             }
-            Some("list") => {
-                for it in store.servicess() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
+            None => {
+                eprintln!("error: efibootmgr failed (EFI vars unavailable?)");
+                ExitCode::FAILURE
             }
-            _ => usage(),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
+        "current" => match lib::current_boot().and_then(|b| b.current) {
+            Some(id) => {
+                println!("{id}");
+                ExitCode::SUCCESS
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
+            None => ExitCode::FAILURE,
         },
-        "stats" => {
-            println!("servicess: {}", store.services_count());
-            println!("events: {}", store.event_count());
+        "entry" if args.len() == 3 => match lib::current_boot() {
+            Some(b) => match lib::entry(&b, &args[2]) {
+                Some(e) => {
+                    println!("id: {}", e.id);
+                    println!("active: {}", e.active);
+                    println!("description: {}", e.description);
+                    println!("device_path: {}", e.device_path);
+                    println!("in_boot_order: {}", lib::in_order(&b, &e.id));
+                    println!(
+                        "order_position: {}",
+                        lib::order_position(&b, &e.id)
+                            .map(|p| p.to_string())
+                            .unwrap_or_else(|| "not in order".into())
+                    );
+                    ExitCode::SUCCESS
+                }
+                None => {
+                    eprintln!("error: no entry {}", args[2]);
+                    ExitCode::FAILURE
+                }
+            },
+            None => ExitCode::FAILURE,
+        },
+        "vars" => {
+            let dir = std::env::var("SIGMAOS_EFIVARS")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("/sys/firmware/efi/efivars"));
+            match lib::list_efivars(&dir) {
+                Ok(vars) => {
+                    let boot = lib::boot_efivars(&vars);
+                    println!("{} efivars total, {} boot-related", vars.len(), boot.len());
+                    for v in boot {
+                        println!("  {:<60} {} bytes", v.name, v.size);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "plan-order" if args.len() >= 3 => match lib::current_boot() {
+            Some(b) => {
+                let order: Vec<String> = args[2..].to_vec();
+                let problems = lib::validate_order(&b, &order);
+                if problems.is_empty() {
+                    println!("valid BootOrder: {}", order.join(","));
+                    println!("argv: {}", lib::boot_order_argv(&order).join(" "));
+                    ExitCode::SUCCESS
+                } else {
+                    for p in problems {
+                        eprintln!("{p}");
+                    }
+                    ExitCode::FAILURE
+                }
+            }
+            None => ExitCode::FAILURE,
+        },
+        "argv-order" if args.len() >= 3 => {
+            let order: Vec<String> = args[2..].to_vec();
+            println!("{}", lib::boot_order_argv(&order).join(" "));
+            ExitCode::SUCCESS
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
