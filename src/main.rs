@@ -94,7 +94,13 @@ fn main() -> ExitCode {
         }
         "plan-order" if args.len() >= 3 => match lib::current_boot() {
             Some(b) => {
-                let order: Vec<String> = args[2..].to_vec();
+                // Accept comma-separated or space-separated ids.
+                let order: Vec<String> = args[2..]
+                    .join(",")
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 let problems = lib::validate_order(&b, &order);
                 if problems.is_empty() {
                     println!("valid BootOrder: {}", order.join(","));
@@ -110,7 +116,12 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         },
         "argv-order" if args.len() >= 3 => {
-            let order: Vec<String> = args[2..].to_vec();
+            let order: Vec<String> = args[2..]
+                .join(",")
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
             println!("{}", lib::boot_order_argv(&order).join(" "));
             ExitCode::SUCCESS
         }
