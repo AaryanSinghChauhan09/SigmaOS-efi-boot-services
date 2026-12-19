@@ -1,6 +1,6 @@
 ---
 name: sigmaos-efi-boot-services-maintenance
-description: Maintain SigmaOS-efi-boot-services (system): efi boot services component
+description: "Maintain SigmaOS-efi-boot-services (system): efi boot services component"
 ---
 
 # SigmaOS-efi-boot-services Maintenance & Parity Skill
