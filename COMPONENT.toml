@@ -7,7 +7,7 @@ description = "EFI boot entry management"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-efi-boot-services"]
 depends_on = []
 
 [maturity]
