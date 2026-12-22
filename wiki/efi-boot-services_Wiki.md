@@ -4,7 +4,7 @@ efi boot services component
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-efi-boot-services`
 - **Maturity:** Implemented
 - **Language:** rust
 
