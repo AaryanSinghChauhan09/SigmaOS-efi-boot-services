@@ -1,6 +1,6 @@
 # SigmaOS-efi-boot-services
 
-- **Description:** efi boot services component
+- **Description:** EFI boot entry management
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~376 non-empty LOC
 - **Tests:** `tests/` present
