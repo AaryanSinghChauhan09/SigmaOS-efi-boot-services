@@ -63,6 +63,15 @@ Architectural and reliability patterns inspired by mature open-source components
 2. Add QEMU/OVMF hardware-in-the-loop and fault-injection tests covering corrupted metadata and partial-write recovery.
 3. Integrate cleanly with `SigmaOS-system` and `SigmaOS-ISO` boot profiles for end-to-end verified boot.
 
+### Debian-Track Readiness (Debian/Mint-style stability)
+
+1. **Firmware coverage** — UEFI services are exercised by the Debian
+   installer e2e `firmware=uefi` path under OVMF; keep runtime service
+   assumptions (ExitBootServices, memory map, TPM) valid for d-i's
+   grub-efi chain.
+2. **Secure Boot adjacency** — Debian shim/MOK conventions differ from
+   the Arch track; document which services must tolerate shim lockdown.
+
 <!-- sigmaos-whats-next:begin -->
 
 ## What's next
